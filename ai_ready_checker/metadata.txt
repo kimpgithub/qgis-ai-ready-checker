@@ -1,0 +1,13 @@
+[general]
+name=AI-Ready 데이터 진단기
+qgisMinimumVersion=3.44
+qgisMaximumVersion=3.99
+description=벡터 레이어를 분석이나 AI 학습에 쓰기 전에 품질을 점검합니다.
+about=도형·속성·구조를 점검해 100점 만점으로 점수를 매기고, 오류 위치를 지도에 강조하며, HTML 보고서를 저장합니다. 원본 데이터는 수정하지 않습니다.
+version=1.0.0
+author=사내 개발 가이드 예시
+email=guide@example.com
+category=Vector
+icon=icon.svg
+experimental=False
+deprecated=False
