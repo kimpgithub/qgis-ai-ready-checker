@@ -10,6 +10,7 @@ from qgis.PyQt.QtWidgets import (
     QApplication,
     QDockWidget,
     QFileDialog,
+    QFrame,
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
@@ -20,6 +21,7 @@ from qgis.PyQt.QtWidgets import (
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -27,6 +29,35 @@ from qgis.core import Qgis, QgsGeometry, QgsProject, QgsRectangle
 from qgis.gui import QgsFieldComboBox, QgsMapLayerComboBox, QgsRubberBand
 
 from . import checker, report
+
+
+# 배경·글자색은 QGIS 테마(palette)를 따르고, 색은 강조색 하나만 더한다.
+_QSS = """
+#body QLabel#muted { color: gray; font-size: 11px; }
+#body QComboBox { border: none; border-bottom: 1px solid rgba(128,128,128,90);
+                  background: transparent; padding: 4px 2px; }
+#body QPushButton { border: none; border-radius: 4px; padding: 8px 14px; }
+#body QPushButton#primary { background: %(accent)s; color: white; font-weight: bold; }
+#body QPushButton#primary:disabled { background: rgba(128,128,128,60); }
+#body QPushButton#secondary { background: transparent; color: %(accent)s; }
+#body QPushButton#secondary:hover { background: rgba(128,128,128,35); }
+#body QPushButton#secondary:disabled { color: gray; }
+#body QToolButton { border: none; background: transparent; color: gray; }
+#body QProgressBar { border: none; background: rgba(128,128,128,40); }
+#body QProgressBar::chunk { background: %(accent)s; }
+#body QScrollArea, #body QScrollArea > QWidget > QWidget { border: none; background: transparent; }
+#body QSplitter::handle { background: transparent; }
+#body QTableWidget { border: none; background: transparent; outline: 0;
+    selection-background-color: transparent; selection-color: palette(text); }
+#body QTableWidget::item { border: none; border-bottom: 1px solid rgba(128,128,128,45);
+                           padding: 0 3px; }
+#body QTableWidget::item:selected { background: rgba(37,99,235,45); color: palette(text); }
+#body QHeaderView { background: transparent; }
+#body QHeaderView::section { background: transparent; color: gray; font-size: 11px;
+    border: none; border-bottom: 1px solid rgba(128,128,128,120); padding: 4px 3px; }
+""" % {"accent": report.ACCENT}
+
+_HINT = "아래 표의 행을 누르면 지도에서 해당 위치를 강조합니다."
 
 
 class CheckerDock(QDockWidget):
@@ -43,7 +74,12 @@ class CheckerDock(QDockWidget):
     # ---- 화면 구성 ----------------------------------------------------
     def _build_ui(self):
         body = QWidget()
+        body.setObjectName("body")
+        body.setStyleSheet(_QSS)
+        body.setMinimumWidth(380)
         layout = QVBoxLayout(body)
+        layout.setContentsMargins(16, 16, 16, 12)
+        layout.setSpacing(12)
 
         form = QFormLayout()
         self.layer_combo = QgsMapLayerComboBox()
@@ -54,24 +90,35 @@ class CheckerDock(QDockWidget):
         form.addRow("ID 필드", self.id_combo)
         layout.addLayout(form)
 
+        form.setHorizontalSpacing(16)
+
         buttons = QHBoxLayout()
         self.run_button = QPushButton("진단")
         self.save_button = QPushButton("보고서 저장")
         self.save_button.setEnabled(False)
+        self.run_button.setObjectName("primary")
+        self.save_button.setObjectName("secondary")
         self.run_button.clicked.connect(self.run_diagnosis)
         self.save_button.clicked.connect(self.save_report)
-        buttons.addWidget(self.run_button)
+        buttons.addWidget(self.run_button, 1)
         buttons.addWidget(self.save_button)
         layout.addLayout(buttons)
 
         self.progress = QProgressBar()
         self.progress.setVisible(False)
+        self.progress.setTextVisible(False)
+        self.progress.setFixedHeight(3)
         layout.addWidget(self.progress)
 
-        self.score_label = QLabel("레이어를 고르고 [진단]을 누르세요.")
-        self.score_label.setWordWrap(True)
-        self.score_label.setStyleSheet("font-size: 18px; font-weight: bold;")
-        layout.addWidget(self.score_label)
+        score_box = QVBoxLayout()
+        score_box.setSpacing(0)
+        self.score_label = QLabel("–")
+        self.score_label.setTextFormat(Qt.TextFormat.RichText)
+        self.info_label = self._muted_label("레이어를 고르고 [진단]을 누르세요.")
+        score_box.addWidget(self.score_label)
+        score_box.addWidget(self.info_label)
+        layout.addLayout(score_box)
+        self._set_score("–", "")
 
         splitter = QSplitter(Qt.Orientation.Vertical)
         self.summary_table = self._make_table(report.SUMMARY_HEADERS)
@@ -80,31 +127,62 @@ class CheckerDock(QDockWidget):
         self.summary_table.cellClicked.connect(lambda row, _col: self._jump_to_check(row))
         splitter.addWidget(self.summary_table)
         splitter.addWidget(self.issue_table)
+        splitter.setHandleWidth(16)
         splitter.setSizes([400, 300])
         layout.addWidget(splitter, 1)
 
-        self.hint_label = QLabel("아래 표의 행을 누르면 지도에서 해당 위치를 강조합니다.")
-        self.hint_label.setWordWrap(True)
+        self.hint_label = self._muted_label(_HINT)
         layout.addWidget(self.hint_label)
 
-        formula = QLabel("점수 계산 방법\n" + checker.formula_text())
-        formula.setWordWrap(True)
-        formula.setStyleSheet("font-size: 11px;")
+        self.formula_button = QToolButton()
+        self.formula_button.setText("점수 계산 방법")
+        self.formula_button.setCheckable(True)
+        self.formula_button.setArrowType(Qt.ArrowType.RightArrow)
+        self.formula_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.formula_button.toggled.connect(self._toggle_formula)
+        layout.addWidget(self.formula_button)
+
+        formula = self._muted_label(checker.formula_text())
         formula.setAlignment(Qt.AlignmentFlag.AlignTop)
-        formula_area = QScrollArea()
-        formula_area.setWidgetResizable(True)
-        formula_area.setWidget(formula)
-        formula_area.setFixedHeight(110)
-        layout.addWidget(formula_area)
+        self.formula_area = QScrollArea()
+        self.formula_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.formula_area.setWidgetResizable(True)
+        self.formula_area.setWidget(formula)
+        self.formula_area.setFixedHeight(120)
+        self.formula_area.setVisible(False)
+        layout.addWidget(self.formula_area)
 
         self.setWidget(body)
+
+    def _muted_label(self, text):
+        label = QLabel(text)
+        label.setObjectName("muted")
+        label.setTextFormat(Qt.TextFormat.PlainText)
+        label.setWordWrap(True)
+        return label
+
+    def _set_score(self, score, detail):
+        self.score_label.setText(
+            "<span style='font-size:44px; font-weight:bold'>%s</span>"
+            "<span style='font-size:13px; color:gray'>&nbsp;&nbsp;%s</span>" % (score, detail))
+
+    def _toggle_formula(self, opened):
+        self.formula_button.setArrowType(
+            Qt.ArrowType.DownArrow if opened else Qt.ArrowType.RightArrow)
+        self.formula_area.setVisible(opened)
 
     def _make_table(self, headers):
         table = QTableWidget(0, len(headers))
         table.setHorizontalHeaderLabels(headers)
         table.verticalHeader().setVisible(False)
+        table.setShowGrid(False)
+        table.setColumnHidden(0, True)  # 좁은 패널에서는 '분류' 열을 접는다(보고서에는 표시)
+        table.setFrameShape(QFrame.Shape.NoFrame)
+        header_align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        table.horizontalHeader().setDefaultAlignment(header_align)
+        table.horizontalHeader().setHighlightSections(False)
         table.verticalHeader().setMinimumSectionSize(18)
-        table.verticalHeader().setDefaultSectionSize(table.fontMetrics().height() + 6)
+        table.verticalHeader().setDefaultSectionSize(table.fontMetrics().height() + 10)
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -168,14 +246,21 @@ class CheckerDock(QDockWidget):
 
     def show_result(self, result):
         self.result = result
-        lines = ["%s: %s · 오류 %d건" % (
-            result.layer_name, report.score_text(result), len(result.issues))]
-        lines += result.notes
-        self.score_label.setText("\n".join(lines))
+        count = "오류 %d건" % len(result.issues)
+        if result.score is None:
+            self._set_score("–", "점수 계산 안 함 · " + count)
+        else:
+            self._set_score("%g" % result.score, "/ 100점 · " + count)
+        self.info_label.setText("\n".join([result.layer_name] + result.notes))
         self._fill(self.summary_table, [report.check_cells(c) for c in result.checks])
         self._fill(self.issue_table, [report.issue_cells(i) for i in result.issues])
+        dim = QColor(128, 128, 128, 140)
+        for row, check in enumerate(result.checks):
+            if report.is_clear(check):
+                for column in range(self.summary_table.columnCount()):
+                    self.summary_table.item(row, column).setForeground(dim)
         self.save_button.setEnabled(True)
-        self.hint_label.setText("아래 표의 행을 누르면 지도에서 해당 위치를 강조합니다.")
+        self.hint_label.setText(_HINT)
 
     def _jump_to_check(self, row):
         if self.result is None:

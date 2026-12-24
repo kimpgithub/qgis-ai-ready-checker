@@ -1,7 +1,7 @@
 # AI-Ready 데이터 진단기 (QGIS 플러그인)
 
 벡터 레이어를 분석이나 AI 학습에 쓰기 전에 품질을 점검하는 QGIS 플러그인입니다.
-Claude Code에 [prompt.txt](prompt.txt)의 요청을 한 번 입력해 만든 **학습용 예제**입니다.
+Claude Code에 [prompt.txt](prompt.txt)로 처음 만들고, [prompt2_design.txt](prompt2_design.txt)로 디자인을 다듬은 **학습용 예제**입니다. 이후 표의 선택 행 색상만 한 번 더 수정했습니다.
 
 ![실행 화면](docs/screenshot.png)
 

@@ -5,25 +5,45 @@ from html import escape
 
 from . import checker
 
+# 화면과 보고서가 함께 쓰는 유일한 강조색
+ACCENT = "#2563eb"
+
 _STYLE = """
-body { font-family: 'Malgun Gothic', sans-serif; margin: 32px; color: #222; }
-h1 { font-size: 22px; } h2 { font-size: 16px; margin-top: 28px; }
-table { border-collapse: collapse; width: 100%; font-size: 13px; }
-th, td { border: 1px solid #ccc; padding: 5px 9px; text-align: left; vertical-align: top; }
-th { background: #f2f2f2; } td.num { text-align: right; }
-.score { font-size: 40px; font-weight: bold; margin: 8px 0; }
-pre { background: #f7f7f7; padding: 12px; white-space: pre-wrap; font-size: 12px; }
-"""
+body { font-family: 'Malgun Gothic', sans-serif; max-width: 880px; margin: 0 auto;
+       padding: 48px 32px; color: #1f2328; font-size: 13px; line-height: 1.6; }
+h1 { font-size: 13px; font-weight: normal; color: #8b9098; margin: 0; }
+h2 { font-size: 15px; margin: 40px 0 8px; }
+.score { margin: 4px 0 24px; }
+.score b { font-size: 56px; color: %(accent)s; }
+.score span { font-size: 14px; color: #8b9098; margin-left: 8px; }
+table { border-collapse: collapse; width: 100%%; }
+th, td { border: none; border-bottom: 1px solid #ececec; padding: 7px 10px;
+         text-align: left; vertical-align: top; }
+th { font-size: 11px; font-weight: normal; color: #8b9098; border-bottom-color: #cfd2d6; }
+table.info { width: auto; }
+table.info td { border: none; padding: 1px 24px 1px 0; }
+table.info td:first-child { color: #8b9098; }
+tr.muted td { color: #b4b8be; }
+details { margin-top: 24px; }
+summary { cursor: pointer; color: %(accent)s; }
+pre { font-family: inherit; white-space: pre-wrap; font-size: 12px; color: #5c6168; }
+""" % {"accent": ACCENT}
 
 
-def _row(cells, tag="td"):
-    return "<tr>%s</tr>" % "".join(
-        "<%s>%s</%s>" % (tag, escape(str(c)), tag) for c in cells
+def _row(cells, tag="td", muted=False):
+    return "<tr%s>%s</tr>" % (
+        " class='muted'" if muted else "",
+        "".join("<%s>%s</%s>" % (tag, escape(str(c)), tag) for c in cells),
     )
 
 
 def score_text(result):
     return "계산 안 함" if result.score is None else "%g / 100점" % result.score
+
+
+def is_clear(check):
+    """오류가 없거나 해당 없는 항목(흐리게 표시한다)."""
+    return check.status == "na" or check.count == 0
 
 
 def check_cells(check):
@@ -68,16 +88,21 @@ def build_html(result):
         "<title>AI-Ready 진단 보고서 - %s</title>" % escape(result.layer_name),
         "<style>%s</style></head><body>" % _STYLE,
         "<h1>AI-Ready 데이터 진단 보고서</h1>",
-        "<div class='score'>%s</div>" % escape(score_text(result)),
-        "<table>%s</table>" % "".join(_row(pair) for pair in info),
+        "<div class='score'><b>%s</b><span>%s오류 %d건</span></div>" % (
+            "계산 안 함" if result.score is None else "%g" % result.score,
+            "" if result.score is None else "/ 100점 · ",
+            len(result.issues),
+        ),
+        "<table class='info'>%s</table>" % "".join(_row(pair) for pair in info),
     ]
     if result.notes:
         parts.append("<ul>%s</ul>" % "".join("<li>%s</li>" % escape(n) for n in result.notes))
     parts.append("<h2>항목별 결과</h2><table>%s%s</table>" % (
         _row(SUMMARY_HEADERS, "th"),
-        "".join(_row(check_cells(c)) for c in result.checks),
+        "".join(_row(check_cells(c), muted=is_clear(c)) for c in result.checks),
     ))
-    parts.append("<h2>점수 계산 방법</h2><pre>%s</pre>" % escape(checker.formula_text()))
+    parts.append("<details><summary>점수 계산 방법</summary><pre>%s</pre></details>"
+                 % escape(checker.formula_text()))
     parts.append("<h2>발견한 오류 (%d건)</h2>" % len(result.issues))
     if result.issues:
         parts.append("<table>%s%s</table>" % (
